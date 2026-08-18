@@ -107,3 +107,36 @@ func TestBasic(t *testing.T) {
 	assert.Equal(t, 0, len(cache.workloadToWaypoint))
 	assert.Equal(t, 0, len(cache.waypointAssociatedObjects))
 }
+
+// A waypoint's own service can be deleted while other services and workloads are still
+// pointed at it (DeleteService unconditionally clears its waypointAssociatedObjects entry,
+// regardless of who else references it as their waypoint). Any of those stragglers later
+// changing to a different waypoint, or dropping their waypoint entirely, must not panic on
+// the now-missing entry.
+func TestWaypointDeletedWhileStillReferenced(t *testing.T) {
+	serviceCache := NewServiceCache()
+	cache := NewWaypointCache(serviceCache)
+
+	waypointHostname := "default/waypoint.default.svc.cluster.local"
+	otherWaypointHostname := "default/other-waypoint.default.svc.cluster.local"
+
+	svc := common.CreateFakeService("svc1", "10.240.10.1", waypointHostname, nil)
+	wl := common.CreateFakeWorkload("1.2.3.5", waypointHostname)
+	cache.AddOrUpdateService(svc)
+	cache.AddOrUpdateWorkload(wl)
+
+	// The waypoint's own service resource shares its ResourceName with the hostname key
+	// svc/wl are tracked under, so deleting it here simulates the waypoint going away
+	// while svc/wl still hold a stale reference to it.
+	cache.DeleteService(waypointHostname)
+
+	assert.NotPanics(t, func() {
+		cache.AddOrUpdateService(common.CreateFakeService("svc1", "10.240.10.1", otherWaypointHostname, nil))
+	})
+	assert.NotPanics(t, func() {
+		cache.AddOrUpdateWorkload(common.CreateFakeWorkload("1.2.3.5", otherWaypointHostname))
+	})
+	assert.NotPanics(t, func() {
+		cache.AddOrUpdateService(common.CreateFakeService("svc1", "10.240.10.1", "", nil))
+	})
+}
