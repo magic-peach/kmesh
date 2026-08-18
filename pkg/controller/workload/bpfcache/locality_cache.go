@@ -60,6 +60,15 @@ func (l *LocalityCache) SetLocality(nodeName, clusterId, network string, localit
 }
 
 func (l *LocalityCache) CalcLocalityLBPrio(wl *workloadapi.Workload, rp []workloadapi.LoadBalancing_Scope) uint32 {
+	l.mutex.RLock()
+	defer l.mutex.RUnlock()
+	if l.LocalityInfo == nil {
+		// Locality hasn't been set for this node yet (e.g. the local workload
+		// hasn't been processed): treat as no scopes matched, same as callers
+		// that already guard this case explicitly before calling in.
+		return uint32(len(rp))
+	}
+
 	var rank uint32 = 0
 	for _, scope := range rp {
 		match := false

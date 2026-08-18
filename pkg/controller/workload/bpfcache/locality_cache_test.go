@@ -178,3 +178,25 @@ func TestCalcLocalityLBPrio(t *testing.T) {
 		})
 	}
 }
+
+// CalcLocalityLBPrio can be reached (via a service's random->locality LB policy
+// transition, see workload_processor.go's updateEndpointOneByOne) before the local
+// node's own workload has been processed and SetLocality has run, leaving
+// LocalityInfo nil. It must degrade to "no scopes matched" instead of panicking.
+func TestCalcLocalityLBPrioNilLocalityInfo(t *testing.T) {
+	localityCache := &LocalityCache{}
+	wl := &workloadapi.Workload{
+		Locality: &workloadapi.Locality{Region: "region1"},
+		Node:     "node1",
+	}
+	scopes := []workloadapi.LoadBalancing_Scope{
+		workloadapi.LoadBalancing_REGION,
+		workloadapi.LoadBalancing_NODE,
+	}
+
+	var result uint32
+	assert.NotPanics(t, func() {
+		result = localityCache.CalcLocalityLBPrio(wl, scopes)
+	})
+	assert.Equal(t, uint32(len(scopes)), result)
+}
