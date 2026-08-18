@@ -133,3 +133,36 @@ func Test_policyStore_removePolicy(t *testing.T) {
 		})
 	}
 }
+
+// A policy re-pushed under a different scope must stop showing up under its
+// old namespace — otherwise getByNamespace keeps returning a key whose
+// current policy has already moved elsewhere.
+func Test_policyStore_updatePolicy_rescope(t *testing.T) {
+	ps := newPolicyStore()
+
+	if err := ps.updatePolicy(&security.Authorization{
+		Name:      "auth-name",
+		Namespace: "ns-a",
+		Scope:     security.Scope_NAMESPACE,
+	}); err != nil {
+		t.Fatalf("initial updatePolicy() error = %v", err)
+	}
+	if got := ps.getByNamespace("ns-a"); len(got) != 1 {
+		t.Fatalf("getByNamespace(ns-a) = %v, want 1 entry", got)
+	}
+
+	if err := ps.updatePolicy(&security.Authorization{
+		Name:      "auth-name",
+		Namespace: "ns-a",
+		Scope:     security.Scope_GLOBAL,
+	}); err != nil {
+		t.Fatalf("rescope updatePolicy() error = %v", err)
+	}
+
+	if got := ps.getByNamespace("ns-a"); len(got) != 0 {
+		t.Errorf("getByNamespace(ns-a) after rescope to global = %v, want empty", got)
+	}
+	if got := ps.getByNamespace(""); len(got) != 1 {
+		t.Errorf("getByNamespace(\"\") after rescope to global = %v, want 1 entry", got)
+	}
+}

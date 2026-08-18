@@ -49,6 +49,14 @@ func (ps *policyStore) updatePolicy(authPolicy *security.Authorization) error {
 	key := authPolicy.ResourceName()
 	ps.rwLock.Lock()
 	defer ps.rwLock.Unlock()
+
+	// a policy can be re-pushed with a different scope than it had before;
+	// drop its old namespace membership so byNamespace doesn't keep serving
+	// a key under a namespace the policy no longer belongs to.
+	if old, ok := ps.byKey[key]; ok {
+		ps.unindexNamespace(old, key)
+	}
+
 	var ns string
 	switch authPolicy.GetScope() {
 	case security.Scope_WORKLOAD_SELECTOR:
@@ -82,20 +90,23 @@ func (ps *policyStore) removePolicy(policyKey string) {
 	}
 	// remove authPolicy from byKey
 	delete(ps.byKey, policyKey)
+	ps.unindexNamespace(authPolicy, policyKey)
+}
 
+// unindexNamespace drops key from byNamespace's tracking of policy's scope, if any.
+// Caller must hold rwLock.
+func (ps *policyStore) unindexNamespace(policy *security.Authorization, key string) {
 	var ns string
-	switch authPolicy.Scope {
+	switch policy.Scope {
 	case security.Scope_GLOBAL:
 		ns = ""
 	case security.Scope_NAMESPACE:
-		ns = authPolicy.GetNamespace()
+		ns = policy.GetNamespace()
 	default:
 		return
 	}
-
-	// remove authPolicy key from byNamespace
 	if s, ok := ps.byNamespace[ns]; ok {
-		s.Delete(policyKey)
+		s.Delete(key)
 		if s.IsEmpty() {
 			delete(ps.byNamespace, ns)
 		}
